@@ -403,6 +403,8 @@ label.chp.qc:has(input:checked){border-color:var(--c);background:color-mix(in sr
 #con-res .factions{margin:10px 0 0}
 .pasos a{color:var(--gold);font-weight:600}
 @media(max-width:720px){#nube-chip .lbl{display:none}}
+.qr{display:block;width:min(100%,290px);margin:14px auto;border-radius:10px}
+#con-cam video{display:block;width:100%;max-height:52vh;object-fit:cover;border-radius:10px;background:#000}
 </style>
 </head>
 <body>
@@ -654,7 +656,7 @@ const GC_PERFIL={
               gq [lo borrado aquí que falta borrar en Google] · cfg.calId · cfg.tabPeques. La dirección y la clave NO van en los datos ni en
               las copias: están en localStorage «gc_nube» (ver nube.js)
      cats[].pre = presupuesto al mes */
-const GC_VER='rev10';const GC_DATE='29-12-2026';
+const GC_VER='rev11';const GC_DATE='30-12-2026';
 const GC_LS='gc_d1';
 let S=null,TAB='resumen';
 let SAVED_STR=null,SAVED_TS='';
@@ -2273,6 +2275,68 @@ function gcNubeChip(){
 }
 function gcNubeChipClic(){gcNubeSinc(true);}
 function gcNubeEstHTML(){return NUBE.va?'⏳ Poniendo al día…':NUBE.err?'<span class="neg">⚠ '+esc(NUBE.err)+'</span>'+(NUBE.on&&NUBE.on.ok?'<br>Última vez al día: '+esc(NUBE.on.ok):''):'✓ Al día'+(NUBE.on&&NUBE.on.ok?' · '+esc(NUBE.on.ok):'');}
+/* CÓDIGOS QR: dibujarlos (sin librerías: el código de conexión no sale del aparato) y leerlos con la cámara o de una foto. Para leer
+   usa el lector del propio navegador si lo tiene (Android) y, si no (iPhone, ordenador), jsQR 1.4.0, que se carga al hacer falta. */
+const GC_JSQR='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',GC_JSQR_SRI='sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx';
+/* Corrección de errores media (M), versiones 1 a 20: bytes de corrección por bloque y número de bloques */
+const GC_QR_E=[0,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26],GC_QR_B=[0,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16];
+function gcQrMat(txt){   // → matriz de verdadero (negro) / falso
+  const dat=[...new TextEncoder().encode(txt)],pos=v=>{if(v<2)return[];const n=Math.floor(v/7)+2,p=Math.ceil((v*4+4)/(n*2-2))*2,r=[6];for(let x=v*4+10;r.length<n;x-=p)r.splice(1,0,x);return r;};
+  const total=v=>{let r=(16*v+128)*v+64;if(v>1){const n=Math.floor(v/7)+2;r-=(25*n-10)*n-55;if(v>6)r-=36;}return Math.floor(r/8);},cab=v=>total(v)-GC_QR_E[v]*GC_QR_B[v];
+  let v=1;while(v<=20&&dat.length*8+4+(v<10?8:16)>cab(v)*8)v++;if(v>20)throw new Error('texto demasiado largo para un QR');
+  /* datos */
+  const bits=[],pon=(x,n)=>{for(let i=n-1;i>=0;i--)bits.push(x>>>i&1);};pon(4,4);pon(dat.length,v<10?8:16);dat.forEach(b=>pon(b,8));const cap=cab(v)*8;pon(0,Math.min(4,cap-bits.length));while(bits.length%8)bits.push(0);for(let p=0xEC;bits.length<cap;p^=0xEC^0x11)pon(p,8);
+  const bytes=[];for(let i=0;i<bits.length;i+=8)bytes.push(parseInt(bits.slice(i,i+8).join(''),2));
+  /* corrección (Reed-Solomon) */
+  const mul=(a,b)=>{let z=0;for(let i=7;i>=0;i--){z=z<<1^(z>>>7)*0x11D;z^=(b>>>i&1)*a;}return z;},ne=GC_QR_E[v],nb=GC_QR_B[v],gen=Array(ne-1).fill(0).concat(1);let raiz=1;
+  for(let i=0;i<ne;i++){for(let j=0;j<ne;j++){gen[j]=mul(gen[j],raiz);if(j+1<ne)gen[j]^=gen[j+1];}raiz=mul(raiz,2);}
+  const resto=d=>{const r=Array(ne).fill(0);d.forEach(b=>{const f=b^r.shift();r.push(0);gen.forEach((g,i)=>{r[i]^=mul(g,f);});});return r;};
+  const cor=nb-total(v)%nb,lar=Math.floor(total(v)/nb),bl=[];for(let i=0,k=0;i<nb;i++){const d=bytes.slice(k,k+lar-ne+(i<cor?0:1));k+=d.length;bl.push({d,e:resto(d)});}
+  const fin=[];for(let i=0;i<=lar-ne;i++)bl.forEach(b=>{if(i<b.d.length)fin.push(b.d[i]);});for(let i=0;i<ne;i++)bl.forEach(b=>fin.push(b.e[i]));
+  /* dibujo fijo */
+  const n=v*4+17,m=Array.from({length:n},()=>Array(n).fill(false)),fj=Array.from({length:n},()=>Array(n).fill(false)),f=(x,y,c)=>{m[y][x]=c;fj[y][x]=true;},bit=(x,i)=>(x>>>i&1)===1;
+  for(let i=0;i<n;i++){f(6,i,i%2===0);f(i,6,i%2===0);}
+  [[3,3],[n-4,3],[3,n-4]].forEach(([cx,cy])=>{for(let y=-4;y<=4;y++)for(let x=-4;x<=4;x++){const d=Math.max(Math.abs(x),Math.abs(y)),X=cx+x,Y=cy+y;if(X>=0&&X<n&&Y>=0&&Y<n)f(X,Y,d!==2&&d!==4);}});
+  const ps=pos(v),u=ps.length-1;ps.forEach((cx,i)=>ps.forEach((cy,j)=>{if(i===0&&j===0||i===0&&j===u||i===u&&j===0)return;for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)f(cx+x,cy+y,Math.max(Math.abs(x),Math.abs(y))!==1);}));
+  const formato=k=>{let r=k;for(let i=0;i<10;i++)r=r<<1^(r>>>9)*0x537;const b=(k<<10|r)^0x5412;for(let i=0;i<=5;i++)f(8,i,bit(b,i));f(8,7,bit(b,6));f(8,8,bit(b,7));f(7,8,bit(b,8));for(let i=9;i<15;i++)f(14-i,8,bit(b,i));for(let i=0;i<8;i++)f(n-1-i,8,bit(b,i));for(let i=8;i<15;i++)f(8,n-15+i,bit(b,i));f(8,n-8,true);};formato(0);
+  if(v>6){let r=v;for(let i=0;i<12;i++)r=r<<1^(r>>>11)*0x1F25;const b=v<<12|r;for(let i=0;i<18;i++){const a=n-11+i%3,c=Math.floor(i/3);f(a,c,bit(b,i));f(c,a,bit(b,i));}}
+  /* datos en zigzag */
+  let i=0;for(let d=n-1;d>=1;d-=2){if(d===6)d=5;for(let t=0;t<n;t++)for(let j=0;j<2;j++){const x=d-j,y=((d+1)&2)===0?n-1-t:t;if(!fj[y][x]&&i<fin.length*8){m[y][x]=bit(fin[i>>>3],7-(i&7));i++;}}}
+  /* máscara: la que deja menos manchas */
+  const M=[(x,y)=>(x+y)%2,(x,y)=>y%2,x=>x%3,(x,y)=>(x+y)%3,(x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2,(x,y)=>x*y%2+x*y%3,(x,y)=>(x*y%2+x*y%3)%2,(x,y)=>((x+y)%2+x*y%3)%2],pasa=k=>{for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(!fj[y][x]&&M[k](x,y)===0)m[y][x]=!m[y][x];};
+  const nota=()=>{
+    let r=0,ne=0;const lin=g=>{for(let a=0;a<n;a++){let c=null,l=0,s='';for(let b=0;b<n;b++){const z=g(a,b);s+=z?1:0;if(z===c){l++;if(l===5)r+=3;else if(l>5)r++;}else{c=z;l=1;}}for(const p of['10111010000','00001011101'])for(let q=s.indexOf(p);q>=0;q=s.indexOf(p,q+1))r+=40;}};lin((a,b)=>m[a][b]);lin((a,b)=>m[b][a]);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){if(m[y][x])ne++;if(x&&y&&m[y][x]===m[y-1][x]&&m[y][x]===m[y][x-1]&&m[y][x]===m[y-1][x-1])r+=3;}
+    return r+Math.floor(Math.abs(ne*20-n*n*10)/(n*n))*10;
+  };
+  let mej=0,min=Infinity;for(let k=0;k<8;k++){pasa(k);formato(k);const p=nota();if(p<min){min=p;mej=k;}pasa(k);}pasa(mej);formato(mej);return m;
+}
+/* Siempre negro sobre blanco y con su margen, también con el tema oscuro: si no, muchas cámaras no lo leen */
+function gcQrSvg(txt,rot){const m=gcQrMat(txt),n=m.length+8;let d='';m.forEach((f,y)=>f.forEach((c,x)=>{if(c)d+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';}));return`<svg class="qr" viewBox="0 0 ${n} ${n}" role="img" aria-label="${esc(rot)}" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;}
+/* ── Leer ── */
+let GC_QR_LIB=null;
+function gcQrLib(){   // → función(canvas) que devuelve el texto o ''
+  return GC_QR_LIB||(GC_QR_LIB=(async()=>{
+    try{if('BarcodeDetector'in window&&(await BarcodeDetector.getSupportedFormats()).includes('qr_code')){const d=new BarcodeDetector({formats:['qr_code']});return async c=>((await d.detect(c))[0]||{}).rawValue||'';}}catch(e){}
+    await new Promise((ok,ko)=>{const s=document.createElement('script');s.src=GC_JSQR;s.integrity=GC_JSQR_SRI;s.crossOrigin='anonymous';s.onload=ok;s.onerror=()=>ko(new Error('lector'));document.head.appendChild(s);});
+    return async c=>{const i=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);return(jsQR(i.data,i.width,i.height)||{}).data||'';};
+  })().catch(e=>{GC_QR_LIB=null;throw e;}));
+}
+function gcQrPinta(img,w,h,max){const c=document.createElement('canvas'),k=Math.min(1,max/Math.max(w,h));c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,c.width,c.height);return c;}
+/* Cámara en directo dentro de «caja»: llama a alLeer(texto) hasta que devuelva true. Se apaga sola al cerrar la ventana */
+async function gcQrCamara(caja,alLeer){
+  const lee=await gcQrLib(),st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false}),fin=()=>st.getTracks().forEach(t=>t.stop());
+  if(!caja.isConnected){fin();return;}
+  const v=document.createElement('video');v.setAttribute('playsinline','');v.muted=true;v.srcObject=st;caja.replaceChildren(v);
+  try{
+    await v.play();
+    while(v.isConnected){let t='';if(v.videoWidth)try{t=await lee(gcQrPinta(v,v.videoWidth,v.videoHeight,800));}catch(e){}if(t&&v.isConnected&&alLeer(t))break;await new Promise(r=>setTimeout(r,150));}
+  }finally{fin();v.remove();}
+}
+async function gcQrFoto(file){
+  const lee=await gcQrLib(),u=URL.createObjectURL(file),i=new Image();
+  try{i.src=u;await i.decode();for(const max of[1000,1800,600]){const t=await lee(gcQrPinta(i,i.naturalWidth,i.naturalHeight,max));if(t)return t;}return'';}finally{URL.revokeObjectURL(u);}
+}
 /* RESUMEN: cuánto gastáis por categoría y por persona, evolución mensual y cuadre con el saldo del banco
    Reglas de cálculo (en céntimos, para que cuadre al céntimo):
    · Categoría de gasto: suma −importe (una devolución en positivo resta gasto de esa categoría).
@@ -4593,20 +4657,47 @@ function gcConCrear(){
     <div class="factions"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn bp-btn" id="con-probar" onclick="gcConPrueba(document.getElementById('con-url').value,'${esc(k)}')">Probar la conexión</button></div>`);
 }
 /* ── Los demás aparatos ── */
-function gcConCod(c=NUBE.on){return'GC1.'+btoa(JSON.stringify({u:c.url,c:c.clave})).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
-function gcConLeeCod(t){const m=String(t||'').match(/GC1\.([\w-]+)/);if(!m)return null;try{const j=JSON.parse(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')));return gcConUrl(j.u)&&j.c?{url:gcConUrl(j.u),clave:String(j.c)}:null;}catch(e){return null;}}
+/* El código: «GC2.identificador.clave» (corto, para que el QR se lea bien). «GC1.» es la forma larga: la de antes, y la de las cuentas de empresa */
+function gcConCod(c=NUBE.on){const m=c.url.match(/^https:\/\/script\.google\.com\/macros\/s\/([\w-]+)\/exec$/);return m&&/^\w+$/.test(c.clave)?'GC2.'+m[1]+'.'+c.clave:'GC1.'+btoa(JSON.stringify({u:c.url,c:c.clave})).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function gcConLeeCod(t){
+  t=String(t||'').replace(/\s+/g,'');const k=t.match(/GC2\.([\w-]{8,})\.(\w{20,})/);if(k)return{url:'https://script.google.com/macros/s/'+k[1]+'/exec',clave:k[2]};
+  const m=t.match(/GC1\.([\w-]+)/);if(!m)return null;try{const j=JSON.parse(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')));return gcConUrl(j.u)&&j.c?{url:gcConUrl(j.u),clave:String(j.c)}:null;}catch(e){return null;}
+}
 function gcConUrl(u){const m=String(u||'').trim().match(/^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec/);return m?m[0]:'';}
 function gcConEntrar(cod=''){
+  const ios=/iPhone|iPad/.test(navigator.userAgent)&&!navigator.standalone;
   openModal(`<div class="mtitle">☁️ Conectar este aparato<button class="mclose" onclick="closeModal()" aria-label="Cerrar">✕</button></div>
-    <div class="mtext" style="margin-bottom:12px">Pega el código de conexión. Está en el aparato que ya funciona: ⚙️ Ajustes → «📱 Conectar otro aparato».</div>
-    <div class="fr"><label for="con-cod">Código</label><textarea id="con-cod" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="GC1.…">${esc(cod)}</textarea></div><div id="con-res"></div>
-    <div class="factions"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn bp-btn" id="con-probar" onclick="gcConPruebaCod()">Probar la conexión</button></div>`,'sm');
+    ${ios?'<div class="note warn" style="margin-bottom:12px">En el iPhone, instala antes la app (Compartir → «Añadir a pantalla de inicio»), ábrela desde su icono y conéctala allí: Safari y la app instalada no comparten los datos.</div>':''}
+    <div class="mtext" style="margin-bottom:12px">En el aparato que ya funciona, abre ⚙️ Ajustes → «📱 Conectar otro aparato»: sale un código QR.</div>
+    <div id="con-cam"><button class="btn bp-btn" id="con-escanear" style="width:100%;justify-content:center" onclick="gcConEscanea()">📷 Escanear el código QR</button></div>
+    <details id="con-mano"${cod?' open':''} style="margin:12px 0"><summary class="mut" style="cursor:pointer;font-size:13px">O pega el código escrito</summary><div class="fr" style="margin-top:10px"><label for="con-cod">Código</label><textarea id="con-cod" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="GC2.…">${esc(cod)}</textarea></div>
+      <button class="btn" id="con-probar" onclick="gcConPruebaCod()">Probar la conexión</button></details><div id="con-res"></div>
+    <div class="factions"><button class="btn" onclick="closeModal()">Cancelar</button></div>`,'sm');
+  if(cod)gcConPruebaCod();
 }
-function gcConPruebaCod(){const c=gcConLeeCod(document.getElementById('con-cod').value);if(!c){document.getElementById('con-res').innerHTML='<div class="note warn">Ese código no está completo. Cópialo entero, desde «GC1.» hasta el final.</div>';return;}gcConPrueba(c.url,c.clave);}
+/* Con la cámara; si no hay o no se da permiso, con una foto del QR */
+async function gcConEscanea(){
+  const caja=document.getElementById('con-cam'),res=document.getElementById('con-res');caja.innerHTML='<div class="note">⏳ Abriendo la cámara… Si pide permiso, acéptalo.</div>';res.innerHTML='';
+  const leido=t=>{if(!gcConLeeCod(t)){res.innerHTML='<div class="note warn">Ese QR es de otra cosa. Busca el de «Conectar otro aparato».</div>';return false;}gcConLeido(t);return true;};
+  try{if(!navigator.mediaDevices)throw new Error('sin cámara');await gcQrCamara(caja,leido);}
+  catch(e){
+    if(!caja.isConnected)return;const lib=e&&e.message==='lector';
+    caja.innerHTML=`<div class="note warn" style="margin-bottom:10px">${lib?'No he podido cargar el lector de QR: comprueba la conexión a internet.':'No puedo usar la cámara en directo ('+(e&&e.name==='NotAllowedError'?'no tiene permiso':'no está disponible')+'). Haz una foto al QR.'}</div><div class="factions" style="margin:0;justify-content:flex-start"><button class="btn" onclick="gcConEscanea()">Volver a intentar</button><label class="btn bp-btn">📷 Foto del QR<input type="file" id="con-foto" accept="image/*" hidden onchange="gcConFoto(this.files[0])"></label></div>`;
+  }
+}
+async function gcConFoto(f){
+  if(!f)return;const res=document.getElementById('con-res');let t='';res.innerHTML='<div class="note">⏳ Leyendo la foto…</div>';try{t=await gcQrFoto(f);}catch(e){}
+  if(!res.isConnected)return;if(gcConLeeCod(t))gcConLeido(t);else res.innerHTML='<div class="note warn">'+(t?'Ese QR es de otra cosa.':'No encuentro el QR en la foto. Acércate un poco y que salga entero y enfocado.')+'</div>';
+}
+function gcConLeido(t){const c=gcConLeeCod(t);document.getElementById('con-cod').value=gcConCod(c);document.getElementById('con-cam').innerHTML='<div class="note">✓ Código leído</div>';gcConPrueba(c.url,c.clave);}
+function gcConPruebaCod(){const c=gcConLeeCod(document.getElementById('con-cod').value);if(!c){document.getElementById('con-res').innerHTML='<div class="note warn">Ese código no está completo. Cópialo entero, desde «GC» hasta el final.</div>';return;}gcConPrueba(c.url,c.clave);}
 /* Enlace con el código detrás de «#c=»: esa parte de la dirección no se envía a ningún sitio, y se borra al leerla */
 function gcConEnlace(){
-  const m=location.hash.match(/^#c=(GC1\.[\w-]+)/);if(!m)return;try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
-  if(gcNubePosible()&&!gcNubeOn()){goTab('ajustes');gcConEntrar(m[1]);}
+  const lee=()=>{
+    const m=location.hash.match(/^#c=(GC[12]\.[\w.-]+)/);if(!m)return;try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
+    if(!gcNubePosible())return;if(gcNubeOn()){toast('☁️ Este aparato ya está conectado');return;}goTab('ajustes');gcConEntrar(m[1]);
+  };
+  window.addEventListener('hashchange',lee);lee();
 }
 /* ── La prueba ── */
 async function gcConPrueba(url,clave){
@@ -4620,7 +4711,7 @@ async function gcConPrueba(url,clave){
   b.hidden=true;CON.rev=r.rev;
   res.innerHTML='<div class="note">'+ok+(!r.rev?(algo?'Todavía no se ha subido nada. Aquí hay <b>'+gcPl(mios,'movimiento','movimientos')+'</b>: si es el aparato con los datos buenos, súbelos. Si quieres ir sobre seguro, comprueba antes que también funciona en el móvil.':'Todavía no hay datos compartidos y aquí tampoco. Súbelos primero desde el aparato que los tiene y luego vuelve a este.')
     :'Hay datos compartidos, con <b>'+gcPl(r.n,'movimiento','movimientos')+'</b>.'+(algo?' Aquí hay <b>'+gcPl(mios,'movimiento','movimientos')+'</b>, que se sustituirán por los compartidos; antes se descarga una copia.':''))+'</div>'
-    +'<div class="factions">'+(!r.rev?`<button class="btn${algo?' bp-btn':''}" id="con-subir" onclick="gcConOk(1)">${algo?'Subir los datos de aquí':'Empezar de cero en este aparato'}</button>${algo?`<button class="btn izq" id="con-antes" onclick="gcConCodigo(CON)">📱 Probar antes en el móvil</button>`:''}`:`<button class="btn bp-btn" id="con-usar" onclick="gcConOk(0)">Usar los datos compartidos</button>`+(!r.n&&mios?`<button class="btn" id="con-subir" onclick="gcConOk(1)">Subir los de aquí</button>`:''))+'</div>';
+    +'<div class="factions">'+(!r.rev?`<button class="btn${algo?' bp-btn':''}" id="con-subir" onclick="gcConOk(1)">${algo?'Subir los datos de aquí':'Empezar de cero en este aparato'}</button><button class="btn izq" id="con-antes" onclick="gcConCodigo(CON)">📱 Probar antes en el móvil</button>`:`<button class="btn bp-btn" id="con-usar" onclick="gcConOk(0)">Usar los datos compartidos</button>`+(!r.n&&mios?`<button class="btn" id="con-subir" onclick="gcConOk(1)">Subir los de aquí</button>`:''))+'</div>';
 }
 async function gcConOk(subir){
   const mio=S.movs.some(m=>m.src!=='ejemplo')||S.venc.length||S.coches.length||S.docs.length,antes=S;
@@ -4644,12 +4735,14 @@ async function gcConOk(subir){
   if(ok&&subir)toast('☁️ Datos subidos. Ahora conecta los demás aparatos',true,6000);else if(!ok&&NUBE.err)toast(NUBE.err,false,8000);
 }
 function gcConCodigo(con=NUBE.on){
-  const c=gcConCod(con),web=/^https:/.test(location.protocol)?location.origin+location.pathname+'#c='+c:'';
+  const c=gcConCod(con),web=/^https?:/.test(location.protocol)?location.origin+location.pathname+'#c='+c:'';
   openModal(`<div class="mtitle">📱 Conectar otro aparato<button class="mclose" onclick="closeModal()" aria-label="Cerrar">✕</button></div>
-    <div class="mtext" style="margin-bottom:12px">En el otro aparato: abre la app, ⚙️ Ajustes → «Ya tengo un código de conexión» y pega este código. ${web?'O mándate el enlace, que ya lo lleva dentro (en el iPhone, instala antes la app y pega el código dentro de ella).':''}</div>
-    <div class="fr"><label for="con-cod2">Código de conexión</label><textarea id="con-cod2" rows="4" readonly onclick="this.select()">${esc(c)}</textarea></div>
-    <div class="note warn">Es como la llave de casa: quien lo tenga puede ver y cambiar vuestros datos. Mándalo solo a tu pareja y borra el mensaje después.</div>
-    <div class="factions"><button class="btn" onclick="closeModal()">Cerrar</button>${web?`<button class="btn" onclick="gcConCopia('${esc(web)}',this)">🔗 Copiar el enlace</button>`:''}<button class="btn bp-btn" onclick="gcConCopia('${esc(c)}',this)">📋 Copiar el código</button></div>`,'sm');
+    <div class="mtext">En el otro aparato, abre la app → ⚙️ Ajustes → «Ya tengo un código de conexión» → <b>📷 Escanear el código QR</b>, y apunta aquí:</div>
+    ${gcQrSvg(web||c,'Código QR de conexión')}
+    <div class="note warn">Es como la llave de casa: quien lo escanee puede ver y cambiar vuestros datos. No mandes capturas de esta ventana.</div>
+    <details style="margin-top:12px"><summary class="mut" style="cursor:pointer;font-size:13px">¿Es un ordenador sin cámara? Copia el código</summary><div class="fr" style="margin-top:10px"><label for="con-cod2">Código de conexión</label><textarea id="con-cod2" rows="3" readonly onclick="this.select()">${esc(c)}</textarea></div>
+      <div class="factions" style="justify-content:flex-start;margin-top:0"><button class="btn btn-sm" onclick="gcConCopia('${esc(c)}',this)">📋 Copiar el código</button>${web?`<button class="btn btn-sm" onclick="gcConCopia('${esc(web)}',this)">🔗 Copiar como enlace</button>`:''}</div></details>
+    <div class="factions"><button class="btn bp-btn" onclick="closeModal()">Hecho</button></div>`,'sm');
 }
 function gcConCompartir(){
   openModal(`<div class="mtitle">📆 El calendario «Casa» en el móvil de tu pareja<button class="mclose" onclick="closeModal()" aria-label="Cerrar">✕</button></div>
