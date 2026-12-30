@@ -656,7 +656,7 @@ const GC_PERFIL={
               gq [lo borrado aquí que falta borrar en Google] · cfg.calId · cfg.tabPeques. La dirección y la clave NO van en los datos ni en
               las copias: están en localStorage «gc_nube» (ver nube.js)
      cats[].pre = presupuesto al mes */
-const GC_VER='rev11';const GC_DATE='30-12-2026';
+const GC_VER='rev12';const GC_DATE='30-12-2026';
 const GC_LS='gc_d1';
 let S=null,TAB='resumen';
 let SAVED_STR=null,SAVED_TS='';
@@ -981,7 +981,7 @@ async function importData(file,alTerminar){
     if(alTerminar)alTerminar();
   };
   /* si hay cambios sin guardar, abrir otra copia los perdería: se avisa antes */
-  if(gcNubeOn())gcConfirm('📂 Abrir otra copia','Este aparato está <b>conectado</b>: lo que hay en «'+esc(file.name||'la copia')+'» sustituirá a los datos compartidos <b>en todos los aparatos</b>, y las citas de Google Calendar cambiarán también. Si solo quieres mirarla, desconecta antes este aparato en ⚙️ Ajustes.','Sustituir los datos de todos',pon,true);
+  if(gcNubeOn()&&!gcVacia())gcConfirm('📂 Abrir otra copia','Este aparato está <b>conectado</b>: lo que hay en «'+esc(file.name||'la copia')+'» sustituirá a los datos compartidos <b>en todos los aparatos</b>, y las citas de Google Calendar cambiarán también. Si solo quieres mirarla, desconecta antes este aparato en ⚙️ Ajustes.','Sustituir los datos de todos',pon,true);
   else if(gcDirty()&&S.movs.some(m=>m.src!=='ejemplo'))
     gcConfirm('📂 Abrir otra copia','Tienes <b>cambios sin guardar</b> y se perderán al abrir «'+esc(file.name||'la copia')+'». Si quieres conservarlos, cancela y pulsa antes 💾 Guardar.','Abrir la copia',pon,true);
   else await pon();
@@ -4618,11 +4618,17 @@ function gcEmpezarCero(){
 /* CONECTAR CON GOOGLE: la tarjeta de Ajustes y las ventanas para crear el buzón (primer aparato) o entrar con el código (los
    demás). Antes de subir nada se hace una prueba: escribe, lee y borra un archivo y una cita. */
 let CON={};
+/* ¿No hay nada del usuario en este aparato? (la app recién instalada empieza vacía: los datos se traen con una copia) */
+function gcVacia(){return!S.movs.some(m=>m.src!=='ejemplo')&&!S.venc.length&&!S.coches.length&&!S.docs.length;}
+function gcConTraeBtn(id,luego){return`<label class="btn bp-btn">📂 Traer mis datos<input type="file" id="${id}" accept=".json,.zip,application/json,application/zip" hidden onchange="importData(this.files[0],${luego});this.value=''"></label>`;}
+const CON_TRAE='En la app de siempre, pulsa ⚙️ Ajustes → «📦 Copia completa con documentos»; después, elige aquí ese archivo.';
 function gcNubeAjustesHTML(){
   return`<div class="card" id="con-card"><div class="tbl-hd"><h3>☁️ Varios aparatos y Google Calendar</h3></div><div class="card-bd">${!gcNubePosible()?
     `<p class="mtext">Aquí, dentro de claude.ai, la app no puede conectarse con Google. Se conecta desde la app instalada en el móvil o en el ordenador.</p>`
     :gcNubeOn()?`<p class="mtext" id="nube-est">${gcNubeEstHTML()}</p>
       <p class="mtext">Los datos están en la carpeta «Gastos de Casa» de Google Drive, con una copia por día, y las citas en el calendario «Casa».</p>
+      ${gcVacia()?`<div class="note warn" id="con-vacia"><b>Está conectado, pero no hay datos que compartir</b>: ni aquí ni en los demás aparatos. Hazlo en el ordenador donde tienes los datos. ${CON_TRAE}<div class="factions" style="justify-content:flex-start;margin-top:10px">${gcConTraeBtn('con-trae',"()=>gcNubeSinc(true).then(()=>goTab('ajustes'))")}</div></div>`
+        :`<p class="mtext" id="con-hay">En este aparato hay <b>${gcPl(S.movs.length,'movimiento','movimientos')}</b> y <b>${gcPl(S.venc.length,'cita o tarea','citas y tareas')}</b>: tiene que poner lo mismo en los demás.</p>`}
       ${NUBE.viejo?`<div class="note warn">Hay una versión nueva del programa de Google. <button class="lnk" onclick="gcConActualiza()">Ver cómo ponerla</button></div>`:''}
       <div class="factions" style="justify-content:flex-start"><button class="btn bp-btn btn-sm" onclick="gcConCodigo()">📱 Conectar otro aparato</button><button class="btn btn-sm" onclick="gcNubeSinc(true)">🔄 Poner al día</button><button class="btn btn-sm" onclick="gcConCompartir()">📆 Que lo vea también mi pareja</button><button class="btn btn-sm bd-btn" onclick="gcConQuita()">Desconectar este aparato</button></div>`
     :`<p class="mtext">Con tu cuenta de Google puedes tener <b>los mismos datos en todos los aparatos</b> y las citas en <b>Google Calendar</b>, en los dos sentidos. Solo hace falta una cuenta y se prepara una vez, en el ordenador (unos 10 minutos).</p>
@@ -4707,11 +4713,11 @@ async function gcConPrueba(url,clave){
   let r=null,mal='';try{r=await gcNubeLlama('hola',{},CON,60000);if(!r.archivo||!r.calendario)mal='La prueba no ha salido bien: el archivo leído no es igual que el escrito.';}catch(e){mal=gcNubeError(e);}
   if(!res.isConnected)return;b.disabled=false;
   if(mal){res.innerHTML='<div class="note warn">'+esc(mal)+'</div>';return;}
-  const mios=S.movs.filter(m=>m.src!=='ejemplo').length,algo=mios||S.venc.length||S.coches.length||S.docs.length,ok='<b>✓ La conexión funciona en este aparato</b> (archivo y calendario). ';
+  const mios=S.movs.filter(m=>m.src!=='ejemplo').length,algo=!gcVacia(),ok='<b>✓ La conexión funciona en este aparato</b> (archivo y calendario). ';
   b.hidden=true;CON.rev=r.rev;
-  res.innerHTML='<div class="note">'+ok+(!r.rev?(algo?'Todavía no se ha subido nada. Aquí hay <b>'+gcPl(mios,'movimiento','movimientos')+'</b>: si es el aparato con los datos buenos, súbelos. Si quieres ir sobre seguro, comprueba antes que también funciona en el móvil.':'Todavía no hay datos compartidos y aquí tampoco. Súbelos primero desde el aparato que los tiene y luego vuelve a este.')
+  res.innerHTML='<div class="note">'+ok+(!r.rev?(algo?'Todavía no se ha subido nada. Aquí hay <b>'+gcPl(mios,'movimiento','movimientos')+'</b>: si es el aparato con los datos buenos, súbelos. Si quieres ir sobre seguro, comprueba antes que también funciona en el móvil.':'<b>Pero todavía no hay datos</b>: ni compartidos ni en esta app, que está vacía. Súbelos primero desde el ordenador que los tiene y luego vuelve a este. Si es este mismo: '+CON_TRAE)
     :'Hay datos compartidos, con <b>'+gcPl(r.n,'movimiento','movimientos')+'</b>.'+(algo?' Aquí hay <b>'+gcPl(mios,'movimiento','movimientos')+'</b>, que se sustituirán por los compartidos; antes se descarga una copia.':''))+'</div>'
-    +'<div class="factions">'+(!r.rev?`<button class="btn${algo?' bp-btn':''}" id="con-subir" onclick="gcConOk(1)">${algo?'Subir los datos de aquí':'Empezar de cero en este aparato'}</button><button class="btn izq" id="con-antes" onclick="gcConCodigo(CON)">📱 Probar antes en el móvil</button>`:`<button class="btn bp-btn" id="con-usar" onclick="gcConOk(0)">Usar los datos compartidos</button>`+(!r.n&&mios?`<button class="btn" id="con-subir" onclick="gcConOk(1)">Subir los de aquí</button>`:''))+'</div>';
+    +'<div class="factions">'+(!r.rev?(algo?'<button class="btn bp-btn" id="con-subir" onclick="gcConOk(1)">Subir los datos de aquí</button>':gcConTraeBtn('con-trae2','()=>gcConPrueba(CON.url,CON.clave)')+'<button class="btn" id="con-subir" onclick="gcConOk(1)">No tengo datos: empezar de cero</button>')+`<button class="btn izq" id="con-antes" onclick="gcConCodigo(CON)">📱 Probar antes en el móvil</button>`:`<button class="btn bp-btn" id="con-usar" onclick="gcConOk(0)">Usar los datos compartidos</button>`+(!r.n&&mios?`<button class="btn" id="con-subir" onclick="gcConOk(1)">Subir los de aquí</button>`:''))+'</div>';
 }
 async function gcConOk(subir){
   const mio=S.movs.some(m=>m.src!=='ejemplo')||S.venc.length||S.coches.length||S.docs.length,antes=S;

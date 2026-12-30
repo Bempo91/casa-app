@@ -1,7 +1,7 @@
 /* Hace que la app instalada se abra sin internet. La app: primero la de internet (así se actualiza sola) y, si no hay o tarda,
    la última guardada. Las piezas de otros sitios (lector de Excel, de PDF y de fotos, letras) se guardan la primera vez.
    Con Google (los datos) no se mete: van siempre directos. */
-const V = 'gastos-ef11ddd85ff9', LIB = 'gastos-librerias', PROPIOS = ['./', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
+const V = 'gastos-518c82d91898', LIB = 'gastos-librerias', PROPIOS = ['./', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(PROPIOS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('gastos-') && k !== V && k !== LIB).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
